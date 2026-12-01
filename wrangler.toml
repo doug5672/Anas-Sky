@@ -1,4 +1,0 @@
-name = "anas-sky"
-main = "worker.js"
-compatibility_date = "2024-11-01"
-# For Pages: create a Pages project, upload public/ as output, and add worker.js as a Function via /functions/api/flights.js (copy included in /api for Vercel, same logic works as Pages Function)
