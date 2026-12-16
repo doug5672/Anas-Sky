@@ -96,7 +96,7 @@ const S = {
   names: {}, cons: [], verts: null, venu: null, vscr: null, bodies: [],
   mode: "point", az: 180, alt: 35, fov: 65, red: false,
   fwd: [0,1,0], up: [0,0,1], tf: [0,1,0], tu: [0,0,1], haveSensor: false, gotReading: false, autoDrag: false,
-  locLocked: false, sel: null, hiCon: -1, artCon: -1, hiPlanet: null, glow: 0, target: null, dirty: true, started: false, tonightOpen: false, findIndex: [],
+  locLocked: false, locNote: "New York default — waiting for GPS", best30Pick: null, conPick: null, pickTleAt: 0, sel: null, hiCon: -1, artCon: -1, hiPlanet: null, glow: 0, target: null, dirty: true, started: false, tonightOpen: false, findIndex: [],
   hl: { planets: false, moon: false, stars: false, clear: false, rise: false, dso: false, galaxies: false, mw: false, iss: false, zodiac: false },
   dsoList: [], mwLevels: null, mwEqj: null, mwEnu: null, starCol: null,
   phaseAngle: {}, ringTilt: 0, jmoons: [], dwarfs: [], satPoleEnu: [0, 0, 1], satrec: null, tleAt: 0, iss: null, issPath: [], issPast: [], issPasses: null, issPassAt: 0, tgRec: null, tgTleAt: 0, tg: null, tgPath: [], tgPast: [], boundsEqj: null, boundsEnu: null, boundsSegs: null,
@@ -291,8 +291,8 @@ function renderTonight() {
       h += row(b.name + bino, r ? `rises ${fmtT(r)}` : "not up today", "dim");
     }
   });
-  $("planetBody").innerHTML = h; renderScore(); renderEvents(); renderIss(); renderAurora();
-  $("locLine").textContent = `Location: ${S.obs.latitude.toFixed(2)}, ${S.obs.longitude.toFixed(2)}`;
+  $("planetBody").innerHTML = h; renderPickCards(); renderScore(); renderEvents(); renderIss(); renderAurora();
+  $("locLine").textContent = `Location: ${S.obs.latitude.toFixed(2)}, ${S.obs.longitude.toFixed(2)} · ${S.locNote}`;
 }
 
 function project(e, B) {
@@ -960,7 +960,7 @@ function render() {
   if (!clear && S.hiCon >= 0 && S.cons[S.hiCon] && S.cons[S.hiCon].disp) {
     [S.cons[S.hiCon]].forEach(c => {
       const e = eqjToEnuVec(c.disp), p = project(e, B);
-      if (!inCenter(p)) drawArrow(e, B, pal.target, SIGN_NAMES[ZODIAC_ORDER.indexOf(c.iau)] || c.name, 1, e[2] < 0 ? " (below horizon)" : "");
+      if (!inCenter(p)) drawArrow(e, B, pal.target, (CON_NIGHT[c.iau] && CON_NIGHT[c.iau][0]) || SIGN_NAMES[ZODIAC_ORDER.indexOf(c.iau)] || c.name, 1, e[2] < 0 ? " (below horizon)" : "");
     });
   }
 
@@ -1650,7 +1650,7 @@ function activeRadiant() {
       const peak = new Date(yr, m - 1, d, 22, 0).getTime();
       if (Math.abs(now - peak) <= 3 * 86400000) {
         const enu = eqjToEnuVec(eqjVec(ra * 15 * D2R, dec * D2R));
-        return { name, zhr, enu, ...altAz(enu) };
+        return { name, zhr, ra, dec, enu, ...altAz(enu) };
       }
     }
   }
@@ -1679,6 +1679,263 @@ function upcomingEvents() {
 function renderEvents() {
   $("events").innerHTML = upcomingEvents().map(e => `<div class="row"><span>${e.name}</span><span class="dim">${e.at.toLocaleDateString([], { month: "short", day: "numeric" })}</span></div>`).join("");
 }
+
+// ---- Round C pick cards (Doug, Dec 16): Best next 30 min + Constellation
+// of the night, both in the Tonight panel. No new chips. One honest pick
+// each, computed from the same astronomy data as the rest of the app;
+// below-horizon picks stay tappable and dimmed, never hidden or blocked.
+
+// Scoring only — no DOM, no Astronomy — so it can be stub-tested
+// outside the app. Candidates carry their own facts.
+// [round-c-pure]
+function scoreBest30(c) {
+  if (!c || !c.special) return -1000 + (c ? (c.fallbackRank != null ? c.fallbackRank : (c.alt || 0)) : 0);
+  if (c.kind === "station") return 1000 + (c.peakAlt || 0) - (c.inMin || 0) * 0.5;
+  if (c.kind === "planet") return 500 - (c.mag || 0) * 25 + Math.min(c.alt || 0, 60) * 0.5 - (c.inMin || 0) * 0.3;
+  if (c.kind === "shower") return 480 + Math.min(c.zhr || 0, 120) * 0.8 + Math.min(c.alt || 0, 60) * 0.3;
+  if (c.kind === "moon") return 435 + (c.ill || 0) * 40 + Math.min(c.alt || 0, 60) * 0.3 - (c.inMin || 0) * 0.3;
+  return 0;
+}
+function pickBest30(cands) {
+  let best = null, bs = -Infinity;
+  (cands || []).forEach(c => {
+    const sc = scoreBest30(c);
+    if (sc > bs || (sc === bs && best && (c.inMin || 0) < (best.inMin || 0))) { bs = sc; best = c; }
+  });
+  return best;
+}
+function scoreConstellation(c) {
+  const peak = c.peakAlt || 0;
+  const altScore = peak <= 0 ? peak : peak < 25 ? peak * 1.2 : peak <= 70 ? 30 + (peak - 25) * 0.4 : 48 - (peak - 70) * 0.5;
+  return (c.prominence || 1) * 12 + altScore + (c.hoursUp || 0) * 4;
+}
+function pickConstellation(cands) {
+  let best = null, bs = -Infinity;
+  (cands || []).forEach(c => {
+    const sc = scoreConstellation(c);
+    if (sc > bs) { bs = sc; best = c; }
+  });
+  return best;
+}
+// [/round-c-pure]
+
+// Well-known constellations eligible for Constellation of the night:
+// IAU -> [proper name, prominence 1-5, one-line story].
+const CON_NIGHT = {
+  Ori: ["Orion", 5, "The hunter, Betelgeuse on one shoulder, Rigel at his foot."],
+  UMa: ["Ursa Major", 5, "The Great Bear — its brightest stars form the Big Dipper."],
+  Cas: ["Cassiopeia", 5, "The queen on her throne, drawn as a bright W in the north."],
+  Cyg: ["Cygnus", 5, "The swan flying down the Milky Way, Deneb at its tail."],
+  Leo: ["Leo", 5, "The Nemean lion, with Regulus marking its heart."],
+  Sco: ["Scorpius", 5, "The scorpion whose sting felled Orion; Antares is its heart."],
+  Gem: ["Gemini", 5, "The twins Castor and Pollux, side by side in the winter sky."],
+  Tau: ["Taurus", 5, "The bull, red Aldebaran for an eye, the Pleiades on its back."],
+  CMa: ["Canis Major", 5, "The greater dog, with Sirius, the brightest star, at its chest."],
+  UMi: ["Ursa Minor", 4, "The Little Bear, with Polaris, the North Star, at its tail tip."],
+  Lyr: ["Lyra", 4, "The lyre of Orpheus, anchored by bright blue-white Vega."],
+  Aql: ["Aquila", 4, "The eagle that carried Zeus's thunderbolts; Altair is its eye."],
+  Boo: ["Boötes", 4, "The herdsman following the bears; Arcturus is its bright knee."],
+  Aur: ["Auriga", 4, "The charioteer carrying a goat; Capella shines on his shoulder."],
+  Per: ["Perseus", 4, "The hero who rescued Andromeda, holding Medusa's head."],
+  And: ["Andromeda", 4, "The princess chained to a rock, saved by Perseus."],
+  Peg: ["Pegasus", 4, "The winged horse, marked by the Great Square of Pegasus."],
+  Sgr: ["Sagittarius", 4, "The archer aiming at Scorpius, before the Milky Way's core."],
+  Vir: ["Virgo", 4, "Astraea, goddess of justice, with Spica as a sheaf of wheat."],
+  Her: ["Hercules", 3, "The hero on one knee, home to the great cluster M13."],
+  Oph: ["Ophiuchus", 3, "The serpent-bearer, wrestling a snake across the summer sky."],
+  CrB: ["Corona Borealis", 3, "The Northern Crown, a small arc of stars near Boötes."],
+  CVn: ["Canes Venatici", 3, "The hunting dogs, under the Big Dipper's handle."],
+  CMi: ["Canis Minor", 3, "The lesser dog, marked by bright Procyon."],
+  Ari: ["Aries", 3, "The golden ram whose fleece Jason sailed to find."],
+  Psc: ["Pisces", 3, "Aphrodite and Eros as two fish, escaping Typhon."],
+  Aqr: ["Aquarius", 3, "Ganymede, cup-bearer to the gods, pouring out the waters."],
+  Cap: ["Capricornus", 3, "The sea-goat who helped Zeus in the war with the Titans."],
+  Lib: ["Libra", 3, "The scales of justice, the only zodiac sign not a creature."],
+  Cnc: ["Cancer", 3, "The crab that pinched Heracles as he fought the Hydra."],
+  Cet: ["Cetus", 3, "The sea monster sent for Andromeda, turned to stone."],
+  Eri: ["Eridanus", 3, "The river winding south from Orion's foot."],
+  Lep: ["Lepus", 2, "The hare crouching under Orion's feet."],
+  Crv: ["Corvus", 2, "Apollo's crow, perched on the water snake's back."],
+  Hya: ["Hydra", 2, "The many-headed water snake, the largest constellation."]
+};
+
+function altAzAt(name, date) {
+  const t = Astronomy.MakeTime(date);
+  const eq = Astronomy.Equator(name, t, S.obs, true, true);
+  const hz = Astronomy.Horizon(t, S.obs, eq.ra, eq.dec, "normal");
+  return { alt: hz.altitude, az: hz.azimuth };
+}
+function sunAltAt(date) { return altAzAt("Sun", date).alt; }
+
+function best30Candidates() {
+  const now = S.date, cands = [];
+  const sunNow = sunAltAt(now), sun30 = sunAltAt(new Date(now.getTime() + 1800000));
+  // Stations: a visible pass peaking in the next 30 min is the most
+  // time-sensitive thing in the sky, so it outranks everything.
+  [["ISS", S.satrec], ["Tiangong", S.tgRec]].forEach(([name, rec]) => {
+    if (!rec) return;
+    let peak = null, firstUp = null;
+    for (let s = 0; s <= 1800; s += 30) {
+      const d = new Date(now.getTime() + s * 1000), q = satAt(rec, d);
+      if (!q) continue;
+      if (q.alt >= 10 && firstUp == null) firstUp = s / 60;
+      if (!peak || q.alt > peak.alt) peak = { ...q, at: d, inMin: s / 60 };
+    }
+    if (peak && peak.alt >= 15 && peak.sunlit && sunAltAt(peak.at) < -6) {
+      cands.push({ kind: "station", name, special: true, peakAlt: peak.alt, alt: peak.alt, az: peak.az,
+        inMin: firstUp == null ? peak.inMin : firstUp, peakAt: peak.at,
+        detail: `Pass peaks ${Math.round(peak.alt)}° up toward ${dir8(peak.az)} at ${clock(peak.at)} · about ${name === "ISS" ? 420 : 390} km up` });
+    }
+  });
+  // Meteor shower near peak, radiant up in a dark-enough sky.
+  const rad = activeRadiant();
+  if (rad && rad.zhr >= 15 && Math.min(sunNow, sun30) < -6) {
+    const t30 = Astronomy.MakeTime(new Date(now.getTime() + 1800000));
+    const hz30 = Astronomy.Horizon(t30, S.obs, rad.ra, rad.dec, "normal");
+    const alt = Math.max(rad.alt, hz30.altitude);
+    if (alt >= 15) cands.push({ kind: "shower", name: rad.name + " meteors", special: true, zhr: rad.zhr,
+      alt, az: rad.alt >= hz30.altitude ? rad.az : hz30.azimuth, inMin: rad.alt >= 15 ? 0 : 30,
+      detail: `Radiant ${Math.round(alt)}° up toward ${dir8(rad.az)} · up to ${rad.zhr}/hr in dark skies` });
+  }
+  // Brightest planet / Moon over the window, sampled every 10 min so a
+  // planet rising in the next half hour counts too.
+  ["Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Moon"].forEach(name => {
+    const isMoon = name === "Moon";
+    let mag = 99, ill = 0;
+    try { const il = Astronomy.Illumination(name, Astronomy.MakeTime(now)); mag = il.mag; ill = il.phase_fraction; } catch (e) {}
+    if (!isMoon && mag > 2.0) return;
+    let first = null, best = null;
+    [0, 10, 20, 30].forEach(m => {
+      const d = new Date(now.getTime() + m * 60000), a = altAzAt(name, d), sa = sunAltAt(d);
+      const darkEnough = sa < -6 || ((name === "Venus" || isMoon) && sa < 0);
+      if (a.alt >= 8 && darkEnough && !first) first = { ...a, inMin: m };
+      if (!best || a.alt > best.alt) best = { ...a, inMin: m };
+    });
+    if (first) {
+      const at = first.inMin === 0 ? best : first;
+      cands.push({ kind: isMoon ? "moon" : "planet", name, special: true, mag, ill,
+        alt: Math.max(first.alt, best.alt), az: at.az, inMin: first.inMin,
+        detail: isMoon
+          ? `${Math.round(ill * 100)}% lit · ${Math.round(best.alt)}° up toward ${dir8(best.az)}`
+          : first.inMin === 0
+            ? `${Math.round(best.alt)}° up toward ${dir8(best.az)} · the best planet view in the next 30 min`
+            : `Rises into view in about ${first.inMin} min, toward ${dir8(first.az)}` });
+    } else {
+      // Fallback material: honest best available when nothing is special.
+      let rise = null;
+      try { const r = Astronomy.SearchRiseSet(name, S.obs, +1, Astronomy.MakeTime(now), 1); if (r) rise = r.date; } catch (e) {}
+      const riseInMin = rise ? (rise.getTime() - now.getTime()) / 60000 : 9999;
+      // Bright sky: point at the highest thing up. Dark sky: the soonest
+      // riser tonight beats a body that only rises tomorrow morning.
+      const fallbackRank = sunNow > -6 && best && best.alt > 0
+        ? 500 + best.alt + ((name === "Venus" || isMoon) ? 100 : name === "Mercury" ? -200 : 0)
+        : riseInMin <= 600 ? 400 - riseInMin * 0.5
+        : (best ? best.alt : -90);
+      cands.push({ kind: isMoon ? "moon" : "planet", name, special: false, mag, ill, fallbackRank,
+        alt: best ? best.alt : -90, az: best ? best.az : 0, inMin: 99, rise,
+        detail: sunNow > -6 && best && best.alt > 0
+          ? `Up toward ${dir8(best.az)}, but the sky is too bright right now`
+          : rise ? `Nothing bright in the next 30 min — ${name} rises ${clock(rise)}`
+          : `Nothing bright in the next 30 min — ${name} is below the horizon` });
+    }
+  });
+  return cands;
+}
+
+function conNightCandidates() {
+  if (!S.cons.length) return [];
+  // Sample tonight: the next 10 hours, hourly. Dark samples (Sun well
+  // down) decide the peak; if none are dark, fall back to all samples.
+  const samples = [];
+  for (let h = 0; h <= 10; h++) {
+    const d = new Date(S.date.getTime() + h * 3600000);
+    samples.push({ d, t: Astronomy.MakeTime(d), sunAlt: sunAltAt(d) });
+  }
+  const dark = samples.filter(x => x.sunAlt < -12);
+  const use = dark.length ? dark : samples;
+  const out = [];
+  S.cons.forEach((c, ci) => {
+    const info = CON_NIGHT[c.iau];
+    if (!info || !c.disp) return;
+    const raH = ((Math.atan2(c.disp[1], c.disp[0]) * R2D / 15) % 24 + 24) % 24;
+    const dec = Math.asin(Math.max(-1, Math.min(1, c.disp[2]))) * R2D;
+    let peak = null, hoursUp = 0;
+    use.forEach(x => {
+      const hz = Astronomy.Horizon(x.t, S.obs, raH, dec, "normal");
+      if (hz.altitude > 25) hoursUp++;
+      if (!peak || hz.altitude > peak.alt) peak = { alt: hz.altitude, az: hz.azimuth, at: x.d };
+    });
+    out.push({ ci, iau: c.iau, name: info[0], prominence: info[1], story: info[2],
+      peakAlt: peak.alt, peakAz: peak.az, peakAt: peak.at, hoursUp, dark: dark.length > 0 });
+  });
+  return out;
+}
+
+function pickCardHTML(kicker, title, detail) {
+  return `<span class="pick-kicker">${kicker}</span><span class="pick-title">${title}</span><span class="pick-detail">${detail}</span>`;
+}
+function renderPickCards() {
+  const bEl = $("best30Card"), cEl = $("conNightCard");
+  if (!bEl || !cEl || !S.obs) return;
+  // Station orbits load async; if they are not here yet, fetch once and
+  // refresh just the cards so a pass in the next 30 min is not missed.
+  if (!S.satrec && !S.tgRec && Date.now() - S.pickTleAt > 60000) {
+    S.pickTleAt = Date.now();
+    ensureTle().then(ok => { if (ok && S.tonightOpen) renderPickCards(); }).catch(() => {});
+  }
+  try {
+    const pick = pickBest30(best30Candidates());
+    S.best30Pick = pick;
+    bEl.innerHTML = pick
+      ? pickCardHTML("Best next 30 min", pick.name, pick.detail)
+      : pickCardHTML("Best next 30 min", "Working it out…", "Checking planets, the Moon and station passes.");
+  } catch (e) {
+    S.best30Pick = null;
+    bEl.innerHTML = pickCardHTML("Best next 30 min", "Not available", "Could not work out the next 30 min.");
+  }
+  try {
+    const pick = pickConstellation(conNightCandidates());
+    S.conPick = pick;
+    cEl.innerHTML = pick
+      ? pickCardHTML("Constellation of the night", pick.name,
+          `${pick.story} ${pick.peakAlt > 0
+            ? `Peaks ${Math.round(pick.peakAlt)}° up toward ${dir8(pick.peakAz)} at ${clock(pick.peakAt)}.`
+            : "Below the horizon tonight — best placed of the well-known ones."}`)
+      : pickCardHTML("Constellation of the night", "Working it out…", "Star data is still loading.");
+  } catch (e) {
+    S.conPick = null;
+    cEl.innerHTML = pickCardHTML("Constellation of the night", "Not available", "Could not work out tonight's constellation.");
+  }
+}
+// Tap a pick card: same gold arrow/target as Best and Find. Tonight
+// closes so the arrow has the screen; Point mode still follows sensors.
+$("best30Card").onclick = () => {
+  const p = S.best30Pick; if (!p) return;
+  if (p.kind === "station") {
+    const rec = p.name === "ISS" ? S.satrec : S.tgRec;
+    S.target = { label: p.name, prefix: "Next 30 min: ",
+      get: () => { const q = satAt(rec, new Date(Date.now() + S.tOff * 60000)); return q ? q.enu : [0, 0, -1]; } };
+  } else if (p.kind === "shower") {
+    const rad = activeRadiant();
+    S.target = { label: p.name, prefix: "Next 30 min: ",
+      get: () => { const r = activeRadiant(); return r ? r.enu : (rad ? rad.enu : [0, 0, -1]); } };
+  } else {
+    const nm = p.name;
+    S.target = { label: nm, prefix: "Next 30 min: ",
+      get: () => { const b = S.bodies.find(x => x.name === nm); return b ? b.enu : [0, 0, -1]; } };
+  }
+  $("findbar").classList.add("hidden");
+  closeTonight(); S.dirty = true;
+};
+$("conNightCard").onclick = () => {
+  const p = S.conPick; if (!p) return;
+  // Light it (mint-white lines, art figure if it has one) — the lit
+  // constellation already carries the gold arrow when off-center.
+  S.hiCon = p.ci; S.artCon = p.ci;
+  if (ZODIAC.has(p.iau)) { S.hl.zodiac = true; S.hl.clear = false; }
+  S.target = null; $("findbar").classList.add("hidden");
+  closeTonight(); syncChips(); S.dirty = true;
+};
 
 $("dtGo").onclick = () => {
   const d = new Date($("dtInput").value); if (isNaN(d)) { toast("Pick a date and time first"); return; }
@@ -1818,12 +2075,23 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 
 function setLocation(lat, lon, alt) { S.rsDirty = true; S.obs = new Astronomy.Observer(lat, lon, alt || 0); updateSky(); if (S.tonightOpen) renderTonight(); }
 function getLocation() {
-  if (S.locLocked) return;
-  try { const c = JSON.parse(localStorage.getItem("loc")); if (c) setLocation(c.lat, c.lon, c.alt); } catch (e) {}
-  if (navigator.geolocation) navigator.geolocation.getCurrentPosition(p => {
-    localStorage.setItem("loc", JSON.stringify({ lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude || 0 }));
+  if (S.locLocked) { S.locNote = "Location from link"; return; }
+  // Always start from the current GPS fix on open (Doug, Dec 16). The last
+  // known spot only fills in while GPS answers, or if it is denied — and
+  // the Tools location line says which one is in use.
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem("loc")); } catch (e) {}
+  if (cached) { S.locNote = "Last known location — getting GPS"; setLocation(cached.lat, cached.lon, cached.alt); }
+  const fallback = () => {
+    S.locNote = cached ? "GPS unavailable — using last known location" : "GPS unavailable — using New York default";
+    if (S.tonightOpen) renderTonight();
+  };
+  if (!navigator.geolocation) { fallback(); return; }
+  navigator.geolocation.getCurrentPosition(p => {
+    S.locNote = "GPS location";
+    try { localStorage.setItem("loc", JSON.stringify({ lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude || 0 })); } catch (e) {}
     setLocation(p.coords.latitude, p.coords.longitude, p.coords.altitude || 0);
-  }, () => {}, { maximumAge: 3600000, timeout: 10000 });
+  }, fallback, { maximumAge: 0, timeout: 10000 });
 }
 
 let firstTap = false;
