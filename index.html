@@ -11,22 +11,32 @@
 </head><body>
 <canvas id="sky"></canvas>
 
+<div id="splash" role="status" aria-label="Anas Sky loading">
+  <img src="icon-192.png" alt="">
+  <div class="splash-name">Anas Sky</div>
+  <div class="splash-sub">Locating…</div>
+</div>
+
 <div id="hud"></div>
+<button id="btnFind" aria-label="Find in the sky" title="Find">🔍</button>
 <div id="findbar" class="hidden"><span id="findText"></span><button id="findClear">Clear</button></div>
 
 <div id="card" class="sheet hidden">
-  <button id="cardClose" class="x">&times;</button>
+  <button id="cardClose" class="x" aria-label="Close">&times;</button>
   <div id="cardText">
     <h2 id="cardTitle"></h2>
     <div id="cardSub"></div>
     <p id="cardFact"></p>
+    <button id="btnSeen" class="chip" type="button">Mark seen</button>
   </div>
 </div>
 
 <div id="tonight" class="sheet hidden">
-  <button id="tonightClose" class="x">&times;</button>
+  <button id="tonightClose" class="x" aria-label="Close">&times;</button>
   <h2>Tonight</h2>
   <div id="skyScore"></div>
+  <div id="cloudStrip"></div>
+  <div id="darkTimeline"></div>
   <button class="pickcard" id="best30Card" type="button"></button>
   <button class="pickcard" id="conNightCard" type="button"></button>
   <div id="tonightBody"></div>
@@ -36,10 +46,12 @@
   <div id="issList"></div>
   <h3>Coming up</h3>
   <div id="events"></div>
+  <h3>Seen log</h3>
+  <div id="seenBody"></div>
 </div>
 
 <div id="tools" class="sheet hidden">
-  <button id="toolsClose" class="x">&times;</button>
+  <button id="toolsClose" class="x" aria-label="Close">&times;</button>
   <h2>Layers</h2>
   <div class="trayrow"><span class="lbl">Light up</span>
     <button class="chip" id="chipBest">Best</button>
@@ -58,10 +70,10 @@
 </div>
 
 <div id="tools2" class="sheet hidden">
-  <button id="tools2Close" class="x">&times;</button>
+  <button id="tools2Close" class="x" aria-label="Close">&times;</button>
   <h2>Tools</h2>
   <h3>Find</h3>
-  <input id="findInput" type="search" placeholder="Jupiter, Orion, Vega..." autocomplete="off">
+  <input id="findInput" type="search" placeholder="Jupiter, Orion, Big Dipper…" autocomplete="off" aria-label="Find in the sky">
   <div id="findResults"></div>
   <h3>Time</h3>
   <div class="btnrow"><input id="dtInput" type="datetime-local"><button id="dtGo" class="chip">Go</button></div>
@@ -73,21 +85,24 @@
   <h3>Dark skies</h3>
   <div class="btnrow"><button id="btnDark" class="chip">Dark-sky places near me</button><button id="btnLP" class="chip">Light pollution map</button></div>
   <div id="locLine"></div>
+  <div class="credits">Planet photos: NASA (public domain). Zodiac art: Urania's Mirror, 1824–25 (public domain). Orion and Dipper art: Stellarium western sky culture, Johan Meuris (CC BY-SA 4.0). Star data: d3-celestial.</div>
 </div>
 
 <div id="bottombar">
-  <button id="btnTonight">Tonight</button>
-  <button id="btnTools">Layers</button>
-  <button id="btnTools2">Tools</button>
+  <button id="btnTonight" aria-pressed="false">Tonight</button>
+  <button id="btnTools" aria-pressed="false">Layers</button>
+  <button id="btnTools2" aria-pressed="false">Tools</button>
   <button id="btnMode">Point</button>
-  <button id="btnRed" aria-label="Red night mode" title="Red night mode"></button>
+  <button id="btnRed" aria-label="Red night mode" aria-pressed="false" title="Red night mode"></button>
 </div>
 
-<div id="calib" class="overlay hidden">
-  <h2>Calibrate</h2>
-  <p>Wave your phone in a slow figure-eight a few times.</p>
-  <p>Then drag sideways on the sky until a planet or bright star lines up with what you see.</p>
-  <button id="btnCalibDone" class="big">Got it</button>
+<div id="calib" class="hidden">
+  <div class="calib-title">Calibrate</div>
+  <p>Wave your phone in a slow figure-eight a few times. Then, holding it up in Point mode, drag sideways on the sky until a planet or bright star lines up with what you see.</p>
+  <div class="btnrow">
+    <button id="btnCalibReset" class="chip" type="button">Reset offset</button>
+    <button id="btnCalibDone" class="chip on" type="button">Done</button>
+  </div>
 </div>
 
 <script src="lib/astronomy.browser.min.js" onerror="this.onerror=null;var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js';document.head.appendChild(s)"></script>
