@@ -1,4 +1,4 @@
-const V = "anas-sky-v28";
+const V = "anas-sky-v29";
 const SHELL = ["./", "index.html", "style.css", "app.js", "manifest.json", "icon-192.png", "icon-maskable-512.png"];
 const LOCAL = ["fonts/inter-var-latin.woff2", "data/stars.6.json", "data/starnames.json", "data/constellations.json", "data/constellations.lines.json", "data/mw.json", "data/constellations.bounds.json", "lib/astronomy.browser.min.js", "lib/satellite.min.js", "art/aquarius.webp", "art/aries.webp", "art/capricornus.webp", "art/cancer.webp", "art/gemini.webp", "art/leo.webp", "art/libra.webp", "art/orion.webp", "art/pisces.webp", "art/scorpius.webp", "art/sagittarius.webp", "art/taurus.webp", "art/ursa-major.webp", "art/ursa-minor.webp", "art/virgo.webp", "planets/mercury.jpg", "planets/venus.jpg", "planets/mars.jpg", "planets/jupiter.jpg", "planets/saturn.jpg", "planets/uranus.jpg", "planets/neptune.jpg", "planets/sun.jpg", "planets/moon.jpg"];
 const CDN = [

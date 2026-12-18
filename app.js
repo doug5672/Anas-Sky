@@ -162,7 +162,9 @@ function maybeHideSplash() {
   if (S.splashDone || !S.dataReady || !S.locReady) return;
   S.splashDone = true;
   const el = $("splash"); if (!el) return;
-  el.classList.add("done"); setTimeout(() => el.remove(), 450);
+  // Bar visibly completes to 100% first, then the splash fades into the app.
+  el.classList.add("finishing");
+  setTimeout(() => { el.classList.add("done"); setTimeout(() => el.remove(), 450); }, 280);
 }
 
 function updateSky() {
