@@ -89,7 +89,7 @@ const S = {
   names: {}, cons: [], verts: null, venu: null, vscr: null, bodies: [],
   mode: "point", az: 180, alt: 35, fov: 65, red: false,
   fwd: [0,1,0], up: [0,0,1], tf: [0,1,0], tu: [0,0,1], haveSensor: false, gotReading: false, autoDrag: false,
-  locLocked: false, locNote: "New York default — waiting for GPS", dataReady: false, locReady: false, splashDone: false, calibYaw: 0, calibrating: false, rawTf: null, rawTu: null, tonightAt: 0, pickAt: 0, seenName: null, best30Pick: null, conPick: null, pickTleAt: 0, sel: null, hiCon: -1, artCon: -1, hiPlanet: null, glow: 0, target: null, dirty: true, started: false, tonightOpen: false, findIndex: [],
+  locLocked: false, locNote: "New York default", dataReady: false, locReady: false, splashDone: false, calibYaw: 0, calibrating: false, rawTf: null, rawTu: null, tonightAt: 0, pickAt: 0, seenName: null, best30Pick: null, conPick: null, pickTleAt: 0, sel: null, hiCon: -1, artCon: -1, hiPlanet: null, glow: 0, target: null, dirty: true, started: false, tonightOpen: false, findIndex: [],
   hl: { planets: false, moon: false, stars: false, clear: false, rise: false, dso: false, galaxies: false, mw: false, iss: false, zodiac: false },
   dsoList: [], mwLevels: null, mwEqj: null, mwEnu: null, starCol: null,
   phaseAngle: {}, ringTilt: 0, jmoons: [], dwarfs: [], satPoleEnu: [0, 0, 1], satrec: null, tleAt: 0, iss: null, issPath: [], issPast: [], issPasses: null, issPassAt: 0, tgRec: null, tgTleAt: 0, tg: null, tgPath: [], tgPast: [], boundsEqj: null, boundsEnu: null, boundsSegs: null,
@@ -283,7 +283,7 @@ async function renderAurora() {
       })();
       await auroraFlight;
     }
-    if (gen !== auroraGen || !auroraCache) return; // stale reply / keep last good
+    if (gen !== auroraGen || !auroraCache) return; // superseded reply / keep last good
     const call = auroraCall(auroraCache.rows, S.date.getTime());
     if (call) slot.innerHTML = `<div class="row"><span>Aurora possible</span><span class="mid up">KP ${Math.round(call.kp)}</span><span class="r up">look north after ${clock(call.at)}</span></div>`;
   } catch (e) { /* silent */ }
@@ -358,7 +358,7 @@ function renderTonight(force) {
   // so the score landing never shoves the planets down.
   const scoreEl = $("skyScore");
   if (scoreEl && !scoreEl._h) scoreEl.innerHTML =
-    `<div class="row"><span>Sky score</span><span class="mid dim">Checking clouds…</span><span class="r dim">${bortleEstimate(S.obs.latitude, S.obs.longitude).split(" (")[0]}</span></div>`;
+    `<div class="row"><span>Sky score</span><span class="mid dim"></span><span class="r dim">${bortleEstimate(S.obs.latitude, S.obs.longitude).split(" (")[0]}</span></div>`;
   const prow = (name, label, mid, right, cls) =>
     `<button class="row rowbtn" data-find-body="${name}"><span>${label}</span><span class="mid dim">${mid}</span><span class="r ${cls}">${right}</span></button>`;
   let h = prow("Moon", "Moon", `${moonPhaseName(ph)} ${Math.round(ill * 100)}%`,
@@ -1186,7 +1186,6 @@ function render() {
   // Consistent top line: facing + mode, time-travel and toasts override.
   const facing = altAz(B.f);
   const parts = [dir8(facing.az) + " · " + Math.round(facing.alt) + "° up", S.mode === "point" ? "Point" : "Drag"];
-  if (S.mode === "point" && !S.gotReading) parts.push("waiting for sensors");
   if (S.tOff) parts.push("sky at " + (Math.abs(S.tOff) > 720 ? S.date.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) + " " : "") + clock(S.date));
   let hud = parts.join(" · ");
   if (Date.now() < S.toastUntil) hud = S.toast;
@@ -1436,6 +1435,15 @@ const endPtr = e => {
   const wasTap = !moved && ptrs.size === 1; ptrs.delete(e.pointerId);
   if (wasTap) {
     const h = pick(e.clientX, e.clientY);
+    // Tap outside a sheet/panel closes it (and only it — target, layers
+    // and highlights survive). Tapping an object still selects it, which
+    // closes the sheet anyway; drags/pinches never reach here.
+    if (!h && ["tools", "tools2", "tonight", "calib"].some(id => !$(id).classList.contains("hidden"))) {
+      lastTap = null; closeTop(); syncHist(); S.dirty = true;
+      if (ptrs.size < 2 && pinch0) { pinch0 = 0; saveSetup(); }
+      return;
+    }
+    if (h && !$("calib").classList.contains("hidden")) endCalib(true);
     const now = Date.now();
     const isDouble = lastTap && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 44;
     lastTap = isDouble ? null : { t: now, x: e.clientX, y: e.clientY };
@@ -1722,6 +1730,7 @@ $("btnCalib").onclick = () => {
   updateBottomBar(); syncHist(); S.dirty = true;
 };
 $("btnCalibDone").onclick = () => endCalib(true);
+$("calibClose").onclick = () => endCalib(true);
 $("btnCalibReset").onclick = () => { S.calibYaw = 0; applyCalib(); toast("Compass offset reset"); };
 
 // deep sky, milky way, ISS, dark skies
@@ -1944,10 +1953,9 @@ async function renderIss() {
       S.issPasses = all.sort((a, b) => a.maxAt - b.maxAt).slice(0, 6);
       S.issPassAt = S.date.getTime();
     }
-    const age = (Date.now() - Math.max(S.tleAt, S.tgTleAt)) / 86400000;
     const rows = S.issPasses.map(p => `<button class="row rowbtn" data-find-station="${p.name}"><span>${p.name} · ${p.maxAt.toLocaleDateString([], { weekday: "short" })} ${clock(p.maxAt)}</span><span class="mid dim" data-countdown="${p.maxAt.getTime()}">${fmtCountdown(p.maxAt.getTime() - S.date.getTime())}</span><span class="r up">${Math.round(p.max)}° max · ${dir8(p.startAz)} to ${dir8(p.endAz)}</span></button>`).join("");
     if (sec) sec.classList.toggle("hidden", !rows);
-    setHTML(el, rows + (rows && age > 3 ? `<div class="sub">Orbit data is ${Math.round(age)} days old, so times may drift.</div>` : ""));
+    setHTML(el, rows);
     tickCountdowns();
   } catch (e) { if (sec) sec.classList.add("hidden"); }
 }
@@ -2004,7 +2012,7 @@ async function renderScore() {
     const label = score >= 80 ? "Great" : score >= 60 ? "Good" : score >= 40 ? "Fair" : "Poor";
     setHTML(el, `<div class="row"><span>Sky score <b class="up">${score} · ${label}</b></span><span class="mid dim">Clouds ~${Math.round(avg)}%${mh.altitude > 0 ? " · Moon up" : ""}</span><span class="r dim">${bortle}</span></div>`);
   } catch (e) {
-    if (!el._h) setHTML(el, `<div class="row"><span>Sky score</span><span class="mid dim">needs a connection</span><span class="r dim">${bortleEstimate(S.obs.latitude, S.obs.longitude).split(" (")[0]}</span></div>`);
+    if (!el._h) { setHTML(el, ""); el.style.minHeight = "0"; }
   }
 }
 
@@ -2270,25 +2278,21 @@ function renderPickCards(force) {
   try {
     const pick = pickBest30(best30Candidates());
     S.best30Pick = pick;
-    bEl.innerHTML = pick
-      ? pickCardHTML("Best next 30 min", pick.name, pick.detail)
-      : pickCardHTML("Best next 30 min", "Working it out…", "Checking planets, the Moon and station passes.");
+    bEl.style.display = pick ? "" : "none";
+    if (pick) bEl.innerHTML = pickCardHTML("Best next 30 min", pick.name, pick.detail);
   } catch (e) {
-    S.best30Pick = null;
-    bEl.innerHTML = pickCardHTML("Best next 30 min", "Not available", "Could not work out the next 30 min.");
+    S.best30Pick = null; bEl.style.display = "none";
   }
   try {
     const pick = pickConstellation(conNightCandidates());
     S.conPick = pick;
-    cEl.innerHTML = pick
-      ? pickCardHTML("Constellation of the night", pick.name,
-          `${pick.story} ${pick.peakAlt > 0
-            ? `Peaks ${Math.round(pick.peakAlt)}° up toward ${dir8(pick.peakAz)} at ${clock(pick.peakAt)}.`
-            : "Below the horizon tonight — best placed of the well-known ones."}`)
-      : pickCardHTML("Constellation of the night", "Working it out…", "Star data is still loading.");
+    cEl.style.display = pick ? "" : "none";
+    if (pick) cEl.innerHTML = pickCardHTML("Constellation of the night", pick.name,
+      `${pick.story} ${pick.peakAlt > 0
+        ? `Peaks ${Math.round(pick.peakAlt)}° up toward ${dir8(pick.peakAz)} at ${clock(pick.peakAt)}.`
+        : "Below the horizon tonight — best placed of the well-known ones."}`);
   } catch (e) {
-    S.conPick = null;
-    cEl.innerHTML = pickCardHTML("Constellation of the night", "Not available", "Could not work out tonight's constellation.");
+    S.conPick = null; cEl.style.display = "none";
   }
 }
 // Tap a pick card: same gold arrow/target as Best and Find. Tonight
@@ -2373,7 +2377,17 @@ function openMenu(kind) {
   menuKind = kind;
   const m = $("hlMenu");
   m.innerHTML = "";
-  const add = (label, fn, on) => { const b = document.createElement("button"); b.className = "chip" + (on ? " on" : ""); b.textContent = label; b.onclick = fn; m.appendChild(b); };
+  m.setAttribute("role", "group");
+  m.setAttribute("aria-label", kind === "planets" ? "Planets" : "Zodiac signs");
+  const head = document.createElement("div"); head.className = "submenu-head";
+  const lab = document.createElement("span"); lab.className = "submenu-label";
+  lab.textContent = kind === "planets" ? "Planets — pick one" : "Zodiac — pick a sign";
+  const x = document.createElement("button"); x.className = "submenu-x"; x.type = "button";
+  x.textContent = "\u00d7"; x.setAttribute("aria-label", "Close");
+  x.onclick = () => { closeMenu(); syncChips(); S.dirty = true; };
+  head.appendChild(lab); head.appendChild(x); m.appendChild(head);
+  const box = document.createElement("div"); box.className = "submenu-chips"; m.appendChild(box);
+  const add = (label, fn, on) => { const b = document.createElement("button"); b.className = "chip" + (on ? " on" : ""); b.textContent = label; b.onclick = fn; box.appendChild(b); };
   if (kind === "planets") {
     PLANETS.forEach(n => add(n, () => {
       // Tapping the already-lit planet turns it off again.
@@ -2404,8 +2418,20 @@ function openMenu(kind) {
     closeMenu(); syncChips(); S.dirty = true;
   });
   m.classList.remove("hidden");
+  document.querySelectorAll("[data-hl='planets'],[data-hl='zodiac']").forEach(c =>
+    c.setAttribute("aria-expanded", c.dataset.hl === kind ? "true" : "false"));
 }
-function closeMenu() { menuKind = null; const m = $("hlMenu"); if (m) m.classList.add("hidden"); }
+function closeMenu() {
+  menuKind = null; const m = $("hlMenu"); if (m) m.classList.add("hidden");
+  document.querySelectorAll("[data-hl='planets'],[data-hl='zodiac']").forEach(c => c.setAttribute("aria-expanded", "false"));
+}
+// Tap elsewhere in Layers (sheet background, not the subsection or its
+// toggle chip) closes just the expanded subsection.
+$("tools").addEventListener("click", e => {
+  if (!menuKind) return;
+  if (e.target.closest("#hlMenu") || e.target.closest("[data-hl='planets'],[data-hl='zodiac']")) return;
+  closeMenu(); syncChips(); S.dirty = true;
+});
 function turnAllOff() {
   Object.keys(S.hl).forEach(x => S.hl[x] = false);
   S.hiPlanet = null; S.hiCon = -1; S.artCon = -1;
@@ -2434,6 +2460,7 @@ document.querySelectorAll("[data-hl]").forEach(c => c.onclick = () => {
     turnAllOff(); S.hl.clear = v;
     closeMenu(); syncChips(); S.dirty = true; return;
   }
+  closeMenu();
   S.hl[k] = !S.hl[k]; if (S.hl[k]) S.hl.clear = false;
   if (k === "rise") { S.rsDirty = true; updateSky(); }
   if (k === "iss" && S.hl.iss) ensureTle().then(() => { updateSky(); S.dirty = true; });
@@ -2442,6 +2469,7 @@ document.querySelectorAll("[data-hl]").forEach(c => c.onclick = () => {
 function timeJump(mins) { S.tOff = mins === 0 ? 0 : S.tOff + mins; S.date = nowDate(); S.rsDirty = true; S.tonightAt = 0; S.pickAt = 0; darkTlKey = ""; updateSky(); if (!$("tonight").classList.contains("hidden")) renderTonight(true); }
 $("chipPlus").onclick = () => timeJump(60); $("chipMinus").onclick = () => timeJump(-60); $("chipNow").onclick = () => timeJump(0);
 $("chipBest").onclick = () => {
+  closeMenu();
   const t = Astronomy.MakeTime(S.date); let best = null, bm = 99;
   S.bodies.filter(b => PLANETS.slice(0, 5).includes(b.name) && b.alt > 5).forEach(b => { const m = Astronomy.Illumination(b.name, t).mag; if (m < bm) { bm = m; best = b; } });
   if (!best) { const mo = S.bodies.find(b => b.name === "Moon"); if (mo && mo.alt > 5) best = mo; }
@@ -2471,9 +2499,9 @@ function getLocation() {
   // the Tools location line says which one is in use.
   let cached = null;
   try { cached = JSON.parse(localStorage.getItem("loc")); } catch (e) {}
-  if (cached) { S.locNote = "Last known location — getting GPS"; setLocation(cached.lat, cached.lon, cached.alt); }
+  if (cached) { S.locNote = "Last known location"; setLocation(cached.lat, cached.lon, cached.alt); }
   const fallback = () => {
-    S.locNote = cached ? "GPS unavailable — using last known location" : "GPS unavailable — using New York default";
+    S.locNote = cached ? "Last known location" : "New York default";
     S.locReady = true; maybeHideSplash();
     if (!$("tonight").classList.contains("hidden")) renderTonight(true);
   };

@@ -21,7 +21,6 @@
 .splash-bar{width:min(52vw,220px);height:6px;border-radius:99px;background:rgba(255,255,255,.22);overflow:hidden}
 .splash-bar i{display:block;height:100%;width:40%;border-radius:99px;background:var(--acc,#9fd8ff);animation:splashBar 1.1s ease-in-out infinite}
 @keyframes splashBar{0%{transform:translateX(-110%)}100%{transform:translateX(280%)}}
-.splash-sub{color:var(--dim,#8a93a8);font-size:15px}
 @media(prefers-reduced-motion:reduce){#splash{transition:none}.splash-bar i{animation:none;width:100%}}
 </style>
 <link rel="stylesheet" href="style.css">
@@ -33,7 +32,6 @@
   <img src="icon-maskable-512.png" alt="" width="128" height="128" fetchpriority="high">
   <div class="splash-foot">
     <div class="splash-bar" aria-hidden="true"><i></i></div>
-    <div class="splash-sub">Locating…</div>
   </div>
 </div>
 
@@ -52,14 +50,14 @@
 <div id="tonight" class="sheet hidden">
   <button id="tonightClose" class="x" aria-label="Close">&times;</button>
   <h2>Tonight</h2>
-  <div id="skyScore"><div class="row"><span>Sky score</span><span class="mid dim">Checking clouds…</span><span class="r dim">…</span></div></div>
+  <div id="skyScore"><div class="row"><span>Sky score</span><span class="mid dim"></span><span class="r dim"></span></div></div>
   <div id="stripBox">
     <div class="strip-cap"><span>Clouds · darkness</span><span class="mid" id="stripMid"></span><span class="r" id="stripRight"></span></div>
     <div id="cloudStrip"></div>
     <div id="darkTimeline"></div>
   </div>
-  <button class="pickcard" id="best30Card" type="button"></button>
-  <button class="pickcard" id="conNightCard" type="button"></button>
+  <button class="pickcard" id="best30Card" type="button" style="display:none"></button>
+  <button class="pickcard" id="conNightCard" type="button" style="display:none"></button>
   <div id="tonightBody"></div>
   <h3>Moon and planets</h3>
   <div id="planetBody"></div>
@@ -76,9 +74,9 @@
     <button class="chip" id="chipBest">Best</button>
     <button class="chip" data-hl="iss">ISS</button>
     <button class="chip" data-hl="moon">Moon</button>
-    <button class="chip" data-hl="planets">Planets</button>
+    <button class="chip" data-hl="planets" aria-expanded="false">Planets</button>
     <button class="chip" data-hl="rise">Rise/Set</button>
-    <button class="chip" data-hl="zodiac">Zodiac</button>
+    <button class="chip" data-hl="zodiac" aria-expanded="false">Zodiac</button>
     <button class="chip" data-hl="stars">Stars</button>
     <button class="chip" data-hl="galaxies">Galaxies</button>
     <button class="chip" data-hl="dso">Deep sky</button>
@@ -112,6 +110,7 @@
 </div>
 
 <div id="calib" class="hidden">
+  <button id="calibClose" class="x" aria-label="Close">&times;</button>
   <div class="calib-title">Calibrate</div>
   <p>Wave your phone in a slow figure-eight a few times. Then, holding it up in Point mode, drag sideways on the sky until a planet or bright star lines up with what you see.</p>
   <div class="btnrow">
