@@ -23,3 +23,8 @@ missing from the live site (404) before this round and are included here.
 ## Data
 Star, constellation, Milky Way and boundary data: d3-celestial
 (https://github.com/ofrohn/d3-celestial), bundled in `data/`.
+
+## Typeface — `fonts/`
+Inter variable font (latin subset, tabular numbers), SIL Open Font
+License 1.1 — see `fonts/LICENSE.txt`. Bundled locally; no font is
+hotlinked.

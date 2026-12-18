@@ -52,15 +52,8 @@ function cardImg() {
   if (cardImgEl) return cardImgEl;
   const img = document.createElement("img");
   img.id = "cardImg";
-  img.style.display = "block";
-  img.style.width = "130px";
-  img.style.height = "130px";
-  img.style.objectFit = "contain";
-  img.style.flexShrink = "0";
-  img.style.borderRadius = "12px";
-  img.style.margin = "0";
   img.onerror = () => { img.style.display = "none"; };
-  $("card").insertBefore(img, $("card").firstChild);
+  $("cardHead").insertBefore(img, $("cardHead").firstChild);
   cardImgEl = img;
   return img;
 }
@@ -292,7 +285,7 @@ async function renderAurora() {
     }
     if (gen !== auroraGen || !auroraCache) return; // stale reply / keep last good
     const call = auroraCall(auroraCache.rows, S.date.getTime());
-    if (call) slot.innerHTML = `<div class="row"><span>Aurora possible tonight</span><span class="up">KP ${Math.round(call.kp)} · look north after ${clock(call.at)}</span></div>`;
+    if (call) slot.innerHTML = `<div class="row"><span>Aurora possible</span><span class="mid up">KP ${Math.round(call.kp)}</span><span class="r up">look north after ${clock(call.at)}</span></div>`;
   } catch (e) { /* silent */ }
 }
 
@@ -300,10 +293,11 @@ async function renderAurora() {
 function seenLog() { try { return JSON.parse(localStorage.getItem("seenLog") || "{}"); } catch (e) { return {}; } }
 function renderSeen() {
   const log = seenLog(), names = Object.keys(log).sort((a, b) => log[b].at - log[a].at);
-  const h = names.length
-    ? names.map(n => `<button class="row rowbtn" data-seen="${n.replace(/"/g, "&quot;")}"><span>✓ ${n}${log[n].count > 1 ? " ×" + log[n].count : ""}</span><span class="dim">${new Date(log[n].at).toLocaleDateString([], { month: "short", day: "numeric" })}</span></button>`).join("")
-    : '<div class="sub">Nothing logged yet — open a card and tap Mark seen.</div>';
-  setHTML($("seenBody"), h);
+  const sec = $("seenSection"); if (sec) sec.classList.toggle("hidden", !names.length);
+  if (!names.length) { setHTML($("seenBody"), ""); return; }
+  const ago = at => { const d = Math.floor((Date.now() - at) / 86400000); return d <= 0 ? "today" : d === 1 ? "yesterday" : d + "d ago"; };
+  setHTML($("seenBody"), names.map(n =>
+    `<button class="row rowbtn" data-seen="${n.replace(/"/g, "&quot;")}"><span>✓ ${n}</span><span class="mid dim">${log[n].count > 1 ? "×" + log[n].count + " · " : ""}${ago(log[n].at)}</span><span class="r dim">${new Date(log[n].at).toLocaleDateString([], { month: "short", day: "numeric" })}</span></button>`).join(""));
 }
 function updateSeenBtn() {
   const b = $("btnSeen"); if (!b) return;
@@ -312,32 +306,37 @@ function updateSeenBtn() {
   b.textContent = seen ? "Seen ✓ " + new Date(seen.at).toLocaleDateString([], { month: "short", day: "numeric" }) + " — tap to unmark" : "Mark seen";
   b.classList.toggle("on", !!seen);
 }
-// Darkness timeline: tonight noon-to-noon, shaded by Sun altitude.
+// Darkness strip: next 12 hours on the same axis as the cloud bars above
+// it, so the two read as one merged strip. Caption carries the sunset /
+// fully-dark / sunrise facts — no separate duplicate rows below.
 let darkTlKey = "";
 function renderDarkTimeline() {
   const el = $("darkTimeline"); if (!el || !S.obs) return;
-  const key = S.date.toDateString() + "|" + S.obs.latitude.toFixed(2) + "|" + Math.floor(S.date.getTime() / 3600000);
+  const key = S.date.toDateString() + "|" + S.obs.latitude.toFixed(2) + "|" + Math.floor(S.date.getTime() / 1800000);
   if (key === darkTlKey) return; darkTlKey = key;
-  const noon = new Date(S.date); noon.setHours(12, 0, 0, 0);
-  const start = S.date.getHours() < 12 ? noon.getTime() - 86400000 : noon.getTime();
-  let cells = "", labels = [];
+  const start = Math.floor(S.date.getTime() / 3600000) * 3600000;
+  let mid = "", right = "";
   try {
-    const dkStart = Astronomy.SearchAltitude("Sun", S.obs, -1, Astronomy.MakeTime(new Date(start)), 1, -18);
-    const dkEnd = dkStart ? Astronomy.SearchAltitude("Sun", S.obs, +1, dkStart, 1.5, -18) : null;
-    const dk = { start: dkStart ? dkStart.date : null, end: dkEnd ? dkEnd.date : null };
-    const ss = Astronomy.SearchRiseSet("Sun", S.obs, -1, Astronomy.MakeTime(new Date(start)), 1);
-    const sr = Astronomy.SearchRiseSet("Sun", S.obs, +1, Astronomy.MakeTime(new Date(start + 12 * 3600000)), 1);
-    if (ss) labels.push("Sunset " + clock(ss.date));
-    if (dk.start) labels.push("Dark " + clock(dk.start) + (dk.end ? "–" + clock(dk.end) : ""));
-    if (sr) labels.push("Sunrise " + clock(sr.date));
+    const dk = darknessTimes();
+    if (dk.start) mid = "Dark " + clock(dk.start) + (dk.end ? "–" + clock(dk.end) : "");
+    const ss = Astronomy.SearchRiseSet("Sun", S.obs, -1, Astronomy.MakeTime(S.date), 1);
+    const sr = Astronomy.SearchRiseSet("Sun", S.obs, +1, Astronomy.MakeTime(S.date), 1);
+    const next = [ss && ["Sunset ", ss.date], sr && ["Sunrise ", sr.date]].filter(Boolean)
+      .sort((x, y) => x[1] - y[1])[0];
+    if (next) right = next[0] + clock(next[1]);
+    if (!mid) mid = "No full darkness tonight";
   } catch (e) {}
-  for (let i = 0; i < 48; i++) {
+  const mEl = $("stripMid"), rEl = $("stripRight");
+  if (mEl && mEl.textContent !== mid) mEl.textContent = mid;
+  if (rEl && rEl.textContent !== right) rEl.textContent = right;
+  let cells = "";
+  for (let i = 0; i < 24; i++) {
     const ms = start + i * 1800000, alt = sunAltAt(new Date(ms));
     const cls = alt > 0 ? "tl-day" : alt > -6 ? "tl-civil" : alt > -12 ? "tl-naut" : alt > -18 ? "tl-astro" : "tl-dark";
     const now = Math.abs(S.date.getTime() - (ms + 900000)) < 900000;
     cells += `<span class="tl-cell ${cls}${now ? " tl-now" : ""}" title="${clock(new Date(ms))}"></span>`;
   }
-  setHTML(el, `<div class="strip-title">Darkness · noon to noon</div><div class="tl-strip">${cells}</div><div class="sub">${labels.join(" · ")}</div>`);
+  setHTML(el, `<div class="tl-strip">${cells}</div>`);
 }
 
 function renderTonight(force) {
@@ -350,27 +349,29 @@ function renderTonight(force) {
   S.tonightAt = nowMs;
   const sheet = $("tonight"), scroll = sheet ? sheet.scrollTop : 0;
   const t = Astronomy.MakeTime(S.date), el = $("tonightBody");
-  const row = (a, b, cls) => `<div class="row"><span>${a}</span><span class="${cls||""}">${b}</span></div>`;
   const ph = Astronomy.MoonPhase(t), ill = Astronomy.Illumination("Moon", t).phase_fraction;
   const mr = Astronomy.SearchRiseSet("Moon", S.obs, +1, t, 1), ms = Astronomy.SearchRiseSet("Moon", S.obs, -1, t, 1);
-  const sr = Astronomy.SearchRiseSet("Sun", S.obs, +1, t, 1), ss = Astronomy.SearchRiseSet("Sun", S.obs, -1, t, 1);
-  let h = row("Sunset / sunrise", `${fmtT(ss)} / ${fmtT(sr)}`);
-  try {
-    const dk = darknessTimes();
-    h += row("Fully dark", dk.start ? `${clock(dk.start)}${dk.end ? " – " + clock(dk.end) : ""}` : "no full darkness tonight");
-  } catch (e) {}
-  h += row("Sky darkness (approx.)", bortleEstimate(S.obs.latitude, S.obs.longitude));
-  h += '<div id="auroraSlot"></div>';
-  h += row("Moon", `${moonPhaseName(ph)} · ${Math.round(ill*100)}% lit`);
-  setHTML(el, h);
-  const prow = (name, label, val, cls) => `<button class="row rowbtn" data-find-body="${name}"><span>${label}</span><span class="${cls}">${val}</span></button>`;
-  h = prow("Moon", "Moonrise / moonset", `${fmtT(mr)} / ${fmtT(ms)}`, "");
+  // Sunset / fully-dark / Moon facts live once, in the merged strip caption
+  // and the Moon row below — no duplicate rows eating the first screen.
+  setHTML(el, '<div id="auroraSlot"></div>');
+  // Reserve the weather row with its final right-hand fact already in place,
+  // so the score landing never shoves the planets down.
+  const scoreEl = $("skyScore");
+  if (scoreEl && !scoreEl._h) scoreEl.innerHTML =
+    `<div class="row"><span>Sky score</span><span class="mid dim">Checking clouds…</span><span class="r dim">${bortleEstimate(S.obs.latitude, S.obs.longitude).split(" (")[0]}</span></div>`;
+  const prow = (name, label, mid, right, cls) =>
+    `<button class="row rowbtn" data-find-body="${name}"><span>${label}</span><span class="mid dim">${mid}</span><span class="r ${cls}">${right}</span></button>`;
+  let h = prow("Moon", "Moon", `${moonPhaseName(ph)} ${Math.round(ill * 100)}%`,
+    `↑${fmtT(mr)} ↓${fmtT(ms)}`, "");
   S.bodies.filter(b => PLANETS.includes(b.name)).forEach(b => {
     const bino = (b.name === "Uranus" || b.name === "Neptune") ? " (optics)" : "";
-    if (b.alt > 0) h += prow(b.name, b.name + bino, `${Math.round(b.alt)}° up · ${dir8(b.az)}`, "up");
+    let mag = "";
+    try { const m = Astronomy.Illumination(b.name, t).mag; if (isFinite(m)) mag = "mag " + m.toFixed(1); } catch (e) {}
+    if (b.alt > 0) h += prow(b.name, b.name + bino, mag, `${Math.round(b.alt)}° up · ${dir8(b.az)}`, "up");
     else {
       const r = Astronomy.SearchRiseSet(b.name, S.obs, +1, t, 1);
-      h += prow(b.name, b.name + bino, r ? `rises ${fmtT(r)}` : "not up today", "dim");
+      const mid = r ? `<span data-countdown="${r.date.getTime()}">${fmtCountdown(r.date.getTime() - S.date.getTime())}</span>` : mag;
+      h += prow(b.name, b.name + bino, mid, r ? `rises ${fmtT(r)}` : "not up today", "dim");
     }
   });
   setHTML($("planetBody"), h);
@@ -451,7 +452,7 @@ function drawArrow(e, B, color, label, scale, note) {
   ctx.beginPath(); ctx.moveTo(22*s, 0); ctx.lineTo(-12*s, -16*s); ctx.lineTo(-5*s, 0); ctx.lineTo(-12*s, 16*s); ctx.closePath(); ctx.stroke(); ctx.fill();
   ctx.restore();
   const txt = (label ? label + " " : "") + Math.round(dist) + "°" + (note || "");
-  ctx.font = "bold 12px system-ui"; ctx.textAlign = "center";
+  ctx.font = "bold 12px Inter, system-ui"; ctx.textAlign = "center";
   const lx = -Math.cos(ang) * 40, ly = Math.sin(ang) * 40 + 4;
   ctx.strokeText(txt, lx, ly); ctx.fillText(txt, lx, ly);
   ctx.restore();
@@ -752,7 +753,7 @@ function drawSaturn(p, r, b, B, pal) {
 }
 // Jupiter's four big moons, labeled. Positions update in updateSky().
 function drawJMoons(jp, B, pal) {
-  ctx.font = "10px system-ui"; ctx.textAlign = "center";
+  ctx.font = "10px Inter, system-ui"; ctx.textAlign = "center";
   S.jmoons.forEach(m => {
     const p = project(m.enu, B); m.sx = p ? p[0] : NaN; m.sy = p ? p[1] : NaN;
     if (!p) return;
@@ -825,7 +826,7 @@ function render() {
       if (p) { pen ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); pen = true; } else pen = false;
     }
     ctx.stroke();
-    ctx.fillStyle = pal.text; ctx.font = "bold 15px system-ui"; ctx.textAlign = "center";
+    ctx.fillStyle = pal.text; ctx.font = "bold 15px Inter, system-ui"; ctx.textAlign = "center";
     [["N",0],["E",90],["S",180],["W",270]].forEach(([l, az]) => {
       const a = az * D2R, p = project([Math.cos(3*D2R)*Math.sin(a), Math.cos(3*D2R)*Math.cos(a), Math.sin(3*D2R)], B);
       if (p && p[0] > 0 && p[0] < W && p[1] > 0 && p[1] < H) ctx.fillText(l, p[0], p[1]);
@@ -838,7 +839,7 @@ function render() {
       // horizon, set labels stack down; each tick lengthens to reach
       // its label. Tier 0 is exactly where labels sat before.
       ctx.strokeStyle = ctx.fillStyle = pal.target; ctx.lineWidth = 2;
-      ctx.font = "11px system-ui"; ctx.textAlign = "center";
+      ctx.font = "11px Inter, system-ui"; ctx.textAlign = "center";
       const vis = [];
       S.rs.forEach(m => {
         const a = m.az * D2R, p = project([Math.sin(a), Math.cos(a), 0], B);
@@ -918,11 +919,11 @@ function render() {
         const p = project(e, B);
         if (p && p[0] > 30 && p[0] < W-30 && p[1] > 60 && p[1] < H-80) {
           if (ci === S.hiCon && S.glow > 0.01) {
-            ctx.save(); ctx.globalAlpha = below ? 0.35 : 1; ctx.fillStyle = pal.hi; ctx.font = "bold " + Math.round(13 + 5 * S.glow) + "px system-ui"; ctx.shadowColor = pal.hi; ctx.shadowBlur = 6 * S.glow;
+            ctx.save(); ctx.globalAlpha = below ? 0.35 : 1; ctx.fillStyle = pal.hi; ctx.font = "bold " + Math.round(13 + 5 * S.glow) + "px Inter, system-ui"; ctx.shadowColor = pal.hi; ctx.shadowBlur = 6 * S.glow;
             ctx.fillText(c.name, p[0], p[1]); ctx.restore();
           } else {
             ctx.globalAlpha = below ? 0.35 : 1;
-            ctx.fillStyle = pal.label; ctx.font = "12px system-ui";
+            ctx.fillStyle = pal.label; ctx.font = "12px Inter, system-ui";
             ctx.fillText(c.name, p[0], p[1]);
             ctx.globalAlpha = 1;
           }
@@ -961,7 +962,7 @@ function render() {
     const labelMag = S.fov >= 80 ? 0.0 : (S.fov >= 60 ? 1.0 : 1.9);
     if (!clear && m < labelMag && S.names[S.ids[i]] && S.fov < 95) {
       ctx.globalAlpha = above ? 1 : 0.35;
-      ctx.fillStyle = pal.label; ctx.font = "11px system-ui"; ctx.textAlign = "left";
+      ctx.fillStyle = pal.label; ctx.font = "11px Inter, system-ui"; ctx.textAlign = "left";
       ctx.fillText(starName(i), p[0] + rad + 4, p[1] + 4);
       ctx.globalAlpha = 1;
     }
@@ -991,13 +992,13 @@ function render() {
       ctx.beginPath(); ctx.arc(p[0], p[1], 3.4, 0, 6.2832); ctx.fill();
       ctx.fillStyle = S.red ? pal.planet : dbl.cols[1];
       ctx.beginPath(); ctx.arc(cx2, cy2, 2.6, 0, 6.2832); ctx.fill();
-      if (d.mag <= dsoLabelMag) { ctx.fillStyle = pal.label; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.fillText(dsoLabel(d), p[0] + 11, p[1] + 4); }
+      if (d.mag <= dsoLabelMag) { ctx.fillStyle = pal.label; ctx.font = "11px Inter, system-ui"; ctx.textAlign = "left"; ctx.fillText(dsoLabel(d), p[0] + 11, p[1] + 4); }
       ctx.globalAlpha = 1;
       return;
     }
     ctx.strokeStyle = pal.planet; ctx.lineWidth = 1.2;
     ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, 6.2832); ctx.stroke(); ctx.setLineDash([]);
-    if (S.fov < 90 && d.mag <= dsoLabelMag) { ctx.fillStyle = pal.label; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.fillText(dsoLabel(d), p[0] + 11, p[1] + 4); }
+    if (S.fov < 90 && d.mag <= dsoLabelMag) { ctx.fillStyle = pal.label; ctx.font = "11px Inter, system-ui"; ctx.textAlign = "left"; ctx.fillText(dsoLabel(d), p[0] + 11, p[1] + 4); }
     ctx.globalAlpha = 1;
   };
   if ((hl.dso || hl.galaxies) && !clear) {
@@ -1009,7 +1010,7 @@ function render() {
       ctx.strokeStyle = pal.planet; ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(p[0], p[1] - 7); ctx.lineTo(p[0] + 7, p[1]); ctx.lineTo(p[0], p[1] + 7); ctx.lineTo(p[0] - 7, p[1]); ctx.closePath(); ctx.stroke();
-      if (S.fov < 90 && d.mag <= dsoLabelMag) { ctx.fillStyle = pal.label; ctx.font = "11px system-ui"; ctx.textAlign = "left"; ctx.fillText(d.name, p[0] + 11, p[1] + 4); }
+      if (S.fov < 90 && d.mag <= dsoLabelMag) { ctx.fillStyle = pal.label; ctx.font = "11px Inter, system-ui"; ctx.textAlign = "left"; ctx.fillText(d.name, p[0] + 11, p[1] + 4); }
       ctx.globalAlpha = 1;
     });
   }
@@ -1023,7 +1024,7 @@ function render() {
         ctx.globalAlpha = rad.alt > -1 ? 1 : 0.3;
         ring(p, 12 + pulse * 6, pal.target, 1.8);
         ring(p, 4, pal.target, 1.8);
-        ctx.fillStyle = pal.target; ctx.font = "bold 12px system-ui"; ctx.textAlign = "center";
+        ctx.fillStyle = pal.target; ctx.font = "bold 12px Inter, system-ui"; ctx.textAlign = "center";
         ctx.fillText(rad.name + " radiant · up to " + rad.zhr + "/hr under dark skies", p[0], p[1] - 24 - pulse * 6);
         ctx.globalAlpha = 1;
       } else if (!inCenter(p)) {
@@ -1062,7 +1063,7 @@ function render() {
       ctx.globalAlpha = st.alt > -1 ? 1 : 0.3;
       if (inCenter(p)) {
         ctx.fillStyle = col; ctx.fillRect(p[0] - 4, p[1] - 4, 8, 8);
-        ctx.font = "bold 12px system-ui"; ctx.textAlign = "left"; ctx.fillText(label + (st.sunlit ? "" : " (in shadow)"), p[0] + 10, p[1] + 4);
+        ctx.font = "bold 12px Inter, system-ui"; ctx.textAlign = "left"; ctx.fillText(label + (st.sunlit ? "" : " (in shadow)"), p[0] + 10, p[1] + 4);
       } else drawArrow(st.enu, B, col, label, 1, st.alt > -1 ? "" : " (below horizon)");
       ctx.globalAlpha = 1;
       ctx.setLineDash([4, 4]);
@@ -1092,7 +1093,7 @@ function render() {
     }
     ctx.shadowBlur = 0;
     if (b.name === "Jupiter" && detail) drawJMoons(p, B, pal);
-    if (!clear) { ctx.font = "12px system-ui"; ctx.textAlign = "left"; ctx.fillStyle = pal.text; ctx.fillText(b.name, p[0] + Math.max(11, r + 3), p[1] + 4); }
+    if (!clear) { ctx.font = "12px Inter, system-ui"; ctx.textAlign = "left"; ctx.fillStyle = pal.text; ctx.fillText(b.name, p[0] + Math.max(11, r + 3), p[1] + 4); }
     ctx.globalAlpha = 1;
   });
 
@@ -1105,7 +1106,7 @@ function render() {
     if (inCenter(p)) {
       const rad = Math.max(isMoon ? 17 : 12, bodyR(b.name) + 9) + pulse * 5;
       ring(p, rad, pal.target, 2);
-      ctx.fillStyle = pal.target; ctx.font = "bold 13px system-ui"; ctx.textAlign = "center";
+      ctx.fillStyle = pal.target; ctx.font = "bold 13px Inter, system-ui"; ctx.textAlign = "center";
       ctx.fillText(b.name + (isMoon ? " " + Math.round(S.moonIll * 100) + "%" : ""), p[0], p[1] - rad - 6);
     } else drawArrow(b.enu, B, pal.target, b.name, isMoon ? 1.2 : 0.8, up ? "" : " (below horizon)");
     ctx.globalAlpha = 1;
@@ -1178,7 +1179,7 @@ function render() {
       consider(starName(i), [S.enu[3*i], S.enu[3*i+1], S.enu[3*i+2]]);
     }
     if (near) {
-      ctx.fillStyle = pal.label; ctx.font = "12px system-ui"; ctx.textAlign = "center";
+      ctx.fillStyle = pal.label; ctx.font = "12px Inter, system-ui"; ctx.textAlign = "center";
       ctx.fillText(nearDeg < 1 ? near : near + " · " + Math.round(nearDeg) + "°", cx, cy + 36);
     }
   }
@@ -1313,7 +1314,11 @@ function select(hit) {
   } else {
     img.style.display = "none";
   }
-  $("cardTitle").textContent = title; $("cardSub").textContent = sub; $("cardFact").textContent = fact;
+  $("cardTitle").textContent = title;
+  $("cardSub").innerHTML = sub.split(" · ").filter(Boolean)
+    .map(s => `<span class="stat">${s.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>`).join("");
+  $("cardFact").textContent = fact;
+  $("cardFact").style.display = fact ? "" : "none";
   S.seenName = title === "Star" ? null : title; updateSeenBtn();
   $("card").classList.remove("hidden"); syncChips(); updateBottomBar(); syncHist(); S.dirty = true;
 }
@@ -1925,11 +1930,10 @@ function computePasses(rec, name) {
 
 let issGen = 0;
 async function renderIss() {
-  const el = $("issList"), gen = ++issGen;
-  if (!S.issPasses) setHTML(el, '<div class="sub">Loading orbit data…</div>');
+  const el = $("issList"), sec = $("issSection"), gen = ++issGen;
   try {
     if (!S.satrec && !S.tgRec && !(await ensureTle())) {
-      if (gen === issGen && !S.issPasses) setHTML(el, '<div class="sub">Needs a connection once to get the stations\' orbits.</div>');
+      if (gen === issGen && sec) sec.classList.add("hidden");
       return;
     }
     if (gen !== issGen) return;
@@ -1941,10 +1945,11 @@ async function renderIss() {
       S.issPassAt = S.date.getTime();
     }
     const age = (Date.now() - Math.max(S.tleAt, S.tgTleAt)) / 86400000;
-    const rows = S.issPasses.map(p => `<button class="row rowbtn" data-find-station="${p.name}"><span>${p.name} · ${p.maxAt.toLocaleDateString([], { weekday: "short" })} ${clock(p.maxAt)} · <span data-countdown="${p.maxAt.getTime()}">${fmtCountdown(p.maxAt.getTime() - S.date.getTime())}</span></span><span class="up">${Math.round(p.max)}° max · ${dir8(p.startAz)} to ${dir8(p.endAz)}</span></button>`).join("");
-    setHTML(el, (rows || '<div class="sub">No bright passes in the next 2 days.</div>') + (age > 3 ? `<div class="sub">Orbit data is ${Math.round(age)} days old, so times may drift.</div>` : ""));
+    const rows = S.issPasses.map(p => `<button class="row rowbtn" data-find-station="${p.name}"><span>${p.name} · ${p.maxAt.toLocaleDateString([], { weekday: "short" })} ${clock(p.maxAt)}</span><span class="mid dim" data-countdown="${p.maxAt.getTime()}">${fmtCountdown(p.maxAt.getTime() - S.date.getTime())}</span><span class="r up">${Math.round(p.max)}° max · ${dir8(p.startAz)} to ${dir8(p.endAz)}</span></button>`).join("");
+    if (sec) sec.classList.toggle("hidden", !rows);
+    setHTML(el, rows + (rows && age > 3 ? `<div class="sub">Orbit data is ${Math.round(age)} days old, so times may drift.</div>` : ""));
     tickCountdowns();
-  } catch (e) { if (!S.issPasses) setHTML(el, '<div class="sub">Could not work out passes.</div>'); }
+  } catch (e) { if (sec) sec.classList.add("hidden"); }
 }
 $("btnDark").onclick = () => window.open(`https://www.google.com/maps/search/dark+sky+park/@${S.obs.latitude.toFixed(4)},${S.obs.longitude.toFixed(4)},9z`, "_blank");
 $("btnLP").onclick = () => window.open(`https://www.lightpollutionmap.info/#zoom=8&lat=${S.obs.latitude.toFixed(4)}&lon=${S.obs.longitude.toFixed(4)}`, "_blank");
@@ -1971,7 +1976,6 @@ async function loadWx() {
 }
 async function renderScore() {
   const el = $("skyScore"), gen = ++scoreGen;
-  if (!el._h) el.textContent = "Checking the clouds…";
   try {
     const { j } = await loadWx();
     if (gen !== scoreGen) return; // a newer render owns the panel
@@ -1986,19 +1990,22 @@ async function renderScore() {
     // Cloud strip: next 12 hours, bar height = cloud cover.
     const cs = $("cloudStrip");
     if (cs && strip.length) setHTML(cs,
-      '<div class="strip-title">Clouds · next 12 hours</div><div class="cloud-strip">' +
+      '<div class="cloud-strip">' +
       strip.map(h => `<span class="cloud-cell" title="${clock(new Date(h.ms))} · ${Math.round(h.c)}% cloud"><span class="cloud-bar" style="height:${Math.max(4, Math.round(h.c))}%"></span><span class="cloud-hr">${new Date(h.ms).getHours()}</span></span>`).join("") +
       '</div>');
     const win = hours.slice(0, 8);
-    if (!win.length) { setHTML(el, '<div class="row"><span>Sky score</span><span class="dim">no dark hours in forecast</span></div>'); return; }
+    const bortle = bortleEstimate(S.obs.latitude, S.obs.longitude).split(" (")[0];
+    if (!win.length) { setHTML(el, `<div class="row"><span>Sky score</span><span class="mid dim">no dark hours in forecast</span><span class="r dim">${bortle}</span></div>`); return; }
     const avg = win.reduce((sum, h) => sum + h.c, 0) / win.length;
     const mt = Astronomy.MakeTime(new Date(win[Math.floor(win.length / 2)].ms));
     const meq = Astronomy.Equator("Moon", mt, S.obs, true, true), mh = Astronomy.Horizon(mt, S.obs, meq.ra, meq.dec, "normal");
     const ill = Astronomy.Illumination("Moon", mt).phase_fraction, pen = mh.altitude > 0 ? ill * 25 : 0;
     const score = Math.max(0, Math.min(100, Math.round(100 - avg - pen)));
     const label = score >= 80 ? "Great" : score >= 60 ? "Good" : score >= 40 ? "Fair" : "Poor";
-    setHTML(el, `<div class="row"><span>Sky score</span><span class="up">${score} · ${label}</span></div><div class="sub">Clouds about ${Math.round(avg)}% · Moon ${mh.altitude > 0 ? Math.round(ill * 100) + "% lit and up" : "down"} · ${clock(new Date(win[0].ms))} to ${clock(new Date(win[win.length - 1].ms + 3600000))}</div>`);
-  } catch (e) { if (!el._h) el.textContent = "Sky score needs a connection"; }
+    setHTML(el, `<div class="row"><span>Sky score <b class="up">${score} · ${label}</b></span><span class="mid dim">Clouds ~${Math.round(avg)}%${mh.altitude > 0 ? " · Moon up" : ""}</span><span class="r dim">${bortle}</span></div>`);
+  } catch (e) {
+    if (!el._h) setHTML(el, `<div class="row"><span>Sky score</span><span class="mid dim">needs a connection</span><span class="r dim">${bortleEstimate(S.obs.latitude, S.obs.longitude).split(" (")[0]}</span></div>`);
+  }
 }
 
 // name, peak month, peak day, radiant RA (hours), radiant Dec, ZHR (ideal dark-sky rate)
@@ -2049,7 +2056,9 @@ function renderEvents() {
   setHTML($("events"), upcomingEvents().map(e => {
     const body = /Moon/.test(e.name) ? ' data-find-body="Moon"' : "";
     const tag = body ? "button" : "div";
-    return `<${tag} class="row${body ? " rowbtn" : ""}"${body}><span>${e.name}</span><span class="dim">${e.at.toLocaleDateString([], { month: "short", day: "numeric" })}</span></${tag}>`;
+    const days = Math.round((new Date(e.at).setHours(0,0,0,0) - new Date(S.date).setHours(0,0,0,0)) / 86400000);
+    const when = days <= 0 ? "today" : days === 1 ? "tomorrow" : "in " + days + "d";
+    return `<${tag} class="row${body ? " rowbtn" : ""}"${body}><span>${e.name}</span><span class="mid dim">${when}</span><span class="r dim">${e.at.toLocaleDateString([], { month: "short", day: "numeric" })}</span></${tag}>`;
   }).join(""));
 }
 
@@ -2520,5 +2529,6 @@ function boot() {
   setInterval(() => { if (!$("tonight").classList.contains("hidden")) tickCountdowns(); }, 1000);
 }
 boot();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { S.dirty = true; });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 })();
